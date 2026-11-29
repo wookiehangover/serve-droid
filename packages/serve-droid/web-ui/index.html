@@ -17,7 +17,7 @@
     --muted: #8a8a8a;
     --live: #4ade80;
     --wait: #facc15;
-    --chrome: 168px;
+    --chrome: 154px;
     --gutter: 24px;
     --ar: 0.4737;
     --panel: 340px;
@@ -38,23 +38,14 @@
     flex: 1;
     min-width: 0;
     display: grid;
-    grid-template-rows: auto 1fr;
-  }
-  header {
-    display: flex;
-    align-items: center;
-    padding: 16px var(--gutter) 0;
-    font: 13px ui-monospace, SFMono-Regular, Menlo, monospace;
-    color: var(--muted);
   }
   main {
-    grid-row: 2;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
     gap: 20px;
-    padding: 0 var(--gutter) max(20px, env(safe-area-inset-bottom));
+    padding: max(20px, env(safe-area-inset-top)) var(--gutter) max(20px, env(safe-area-inset-bottom));
     min-height: 0;
   }
   .badge {
@@ -401,7 +392,6 @@
   @media (max-width: 520px) {
     .log .ts { display: none; }
     :root { --gutter: 12px; --chrome: 132px; }
-    header { display: none; }
     main { gap: 12px; padding-top: max(12px, env(safe-area-inset-top)); }
     .badge { height: 28px; font-size: 13px; }
     .toolbar { gap: 6px; }
@@ -414,7 +404,6 @@
 </head>
 <body>
 <div class="stage">
-<header>serve-droid</header>
 <main>
   <div class="badge"><span id="label">Android</span><span id="state" class="state">connecting</span></div>
   <div class="device">

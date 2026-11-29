@@ -22,7 +22,11 @@ npx serve-droid tap --text Settings     # drive the running emulator
 
 The default is a headless Samsung Galaxy S10 running Android 16. Docker picks
 a free loopback port. Progress goes to stderr. Once Android and the browser UI
-are ready, stdout contains the URL. Open it in a browser on the Docker host.
+are ready, a terminal shows every URL (preview, MJPEG stream, H.264 video,
+WebSocket and the MCP command). When stdout is not a terminal it is only the
+preview URL, and `--json` prints them all as JSON. Open the preview in a
+browser on the Docker host. `stop` prints what it stopped, how long it took and
+what was kept (`--json` for scripts); when stdout is not a terminal it prints nothing.
 
 To open the UI from another device, bind to the Docker host's LAN address,
 for example `serve-droid start --host 192.168.1.42 --port 6090`, then open
@@ -160,6 +164,68 @@ sets an HttpOnly, SameSite=Strict cookie. Other clients send
 `Authorization: Bearer <token>`. `ls` shows the URL with its token. Each
 Docker `start` makes a new token.
 
+### Stream and WebSocket URLs
+
+Every emulator serves these next to its preview. With a token, each takes
+`?token=` (players and `<img>` tags cannot send headers); `start` and `ls`
+print them with it.
+
+| URL | What it is |
+|---|---|
+| `/stream.mjpeg` | `multipart/x-mixed-replace` JPEG frames, sent when the screen changes. Works in `<img>`, `ffplay` and VLC. |
+| `/stream.h264` | H.264 Annex B from `screenrecord`. `ffplay -f h264 URL`. |
+| `/stream.avcc` | The same video as `[len:u32 BE][tag:u8][payload]` envelopes: `1` avcC decoder config, `2` keyframe, `3` delta frame, `4` JPEG still. Same framing as serve-sim and serve-avd. |
+| `/screenshot` | One PNG. |
+| `/ws` | The viewer socket. `?codec=h264` for H.264 frames, `?video=none` for input only. |
+
+#### `/ws` protocol (version 1)
+
+Text messages are JSON objects with a `"t"` type. Version 1 changes only by
+adding message types and fields, so ignore ones you don't know. A breaking
+change would get a new path. The server ignores binary and malformed client
+messages without replying.
+
+From the client:
+
+| Message | Meaning |
+|---|---|
+| `{"t":"touch","x":0.5,"y":0.8,"down":true,"id":0}` | Finger `id` (0–9) down or moved; `down:false` lifts it. `x`, `y` are 0–1 across the current orientation. Use several ids at once for pinch. |
+| `{"t":"wheel","x":0.5,"y":0.5,"dx":0,"dy":120}` | Scroll at a point, in CSS pixels. |
+| `{"t":"key","key":"GoBack"}` | A key by its browser `KeyboardEvent.key` name (`GoHome`, `GoBack`, `AppSwitch`, `Enter`…). |
+| `{"t":"text","text":"hello"}` | Type text. |
+| `{"t":"rotate"}` | Switch between portrait and landscape. |
+| `{"t":"keyframe"}` | H.264 only: ask for a new keyframe, for example after a decoder error. |
+
+Input goes into the event log (touches as taps, swipes and pinches), so
+`events --export` can replay it.
+
+From the server:
+
+| Message | Meaning |
+|---|---|
+| `{"t":"codec","codec":"jpeg"\|"h264"\|"none"}` | Sent first. It can come again with `jpeg` if H.264 capture stops; switch decoders when it does. |
+| `{"t":"frame","w":1080,"h":2280,"rotation":0}` | JPEG mode: sent before the first frame and whenever the size or rotation changes. |
+| `{"t":"clipboard","text":"…"}` | The device clipboard, on connect and when it changes. |
+| `{"t":"event","event":{…}}` | A new event log entry (the `GET api/events` shape). |
+
+Binary messages from the server are one JPEG per frame in JPEG mode. In H.264
+mode each is `[tag:u8][payload]`: `1` avcC decoder config, `2` keyframe, `3`
+delta frame, `4` JPEG still to show until the first keyframe decodes. These are
+the `/stream.avcc` tags without the length prefix.
+
+Browser pages on another site get 403. Scripts and other non-browser clients
+are not affected. An input-only client:
+
+```js
+const ws = new WebSocket('ws://127.0.0.1:6201/ws?video=none&token=TOKEN');
+const send = m => ws.send(JSON.stringify(m));
+ws.onopen = () => {
+  send({ t: 'touch', x: 0.5, y: 0.5, down: true, id: 0 });
+  send({ t: 'touch', x: 0.5, y: 0.5, down: false, id: 0 });
+  send({ t: 'key', key: 'GoHome' });
+};
+```
+
 ### Hub
 
 `serve-droid hub [--host IP] [--port 6089] [--token]` lists every running
@@ -167,6 +233,13 @@ emulator as a live tile and proxies each one under `/d/<name>/`, so one port
 (and one `tailscale serve --bg 6089`) covers all of them. The hub adds each
 emulator's token itself; its own `--token` protects the hub. Anyone who can
 reach the hub can use every emulator behind it.
+
+Each tile lists the emulator's stream, video and WebSocket URLs through the
+hub (`/d/<name>/stream.mjpeg` and so on); with `--token` they carry the hub's
+`?token=`, which the hub removes before proxying. The last tile starts a new
+emulator: `POST /api/sessions {name, device?, android?}` runs `serve-droid
+start` and reports progress in `GET /api/sessions` until it is running.
+Requests from other sites are refused.
 
 ### Tests
 
