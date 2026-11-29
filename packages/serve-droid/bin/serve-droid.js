@@ -14,7 +14,7 @@ import { containerToken, containerUrl, listSessions, native, owner, projectName,
 import { actionHelp, actionOptions, actionVerbs, runAction } from '../lib/actions.js';
 import { runMcp } from '../lib/mcp.js';
 import { hubToken, startHub } from '../lib/hub.js';
-import { formatSession, formatStart, sessionJson } from '../lib/banner.js';
+import { formatSession, formatStart, formatStop, sessionJson } from '../lib/banner.js';
 import { formatDoctor, runDoctor } from '../lib/doctor.js';
 
 const help = `Usage: serve-droid [start|stop|ls|logs|rm|attach|mcp|hub|doctor|ACTION] [options]
@@ -23,7 +23,7 @@ Start or reuse the project's Android emulator and print its browser URL.
 Stop shuts the emulator down and keeps its Android data for the next start.
 
   start (default)   Launch natively on macOS and Windows, or with Docker/KVM on Linux
-  stop              Stop the project's emulator and browser UI
+  stop              Stop the project's emulator and browser UI (--json)
   ls                List running emulators and their URLs (--json)
   logs              Show the emulator and browser UI logs (-f to follow)
   rm                Stop the emulator and delete its saved data (-y to skip the prompt)
@@ -41,7 +41,7 @@ Stop shuts the emulator down and keeps its Android data for the next start.
   --apk FILE        Install an APK after boot
   --image IMAGE     Use a compatible Docker image instead of the default build
   --token           Require a token for the browser UI and API; the printed URL carries it
-  --json            Print every URL as JSON (start and ls)
+  --json            Print JSON instead (start, stop and ls)
   --url URL         Use a running serve-droid at this URL (mcp and actions; or set SERVE_DROID_URL)
   -h, --help        Show this help
 
@@ -202,7 +202,7 @@ function parseCommand() {
     if (Object.keys(values).some(key => key !== 'json')) throw new Error('ls accepts only --json.');
     return { command, values };
   }
-  if (values.json && command !== 'start') throw new Error(`--json does not apply to ${command}.`);
+  if (values.json && command !== 'start' && command !== 'stop') throw new Error(`--json does not apply to ${command}.`);
   if (command === 'attach' && Object.keys(values).some(key => !['serial', 'port'].includes(key))) {
     throw new Error('Native emulator startup accepts --serial and --port.');
   }
@@ -210,7 +210,7 @@ function parseCommand() {
     throw new Error('Native emulator startup accepts --serial, --port, --name, --apk, --token and --json.');
   }
   if (!native && command !== 'attach' && values.serial !== undefined) throw new Error('--serial requires attach.');
-  const only = { stop: ['name'], logs: ['name', 'follow'], rm: ['name', 'yes'], hub: ['host', 'port', 'token'] }[command];
+  const only = { stop: ['name', 'json'], logs: ['name', 'follow'], rm: ['name', 'yes'], hub: ['host', 'port', 'token'] }[command];
   const extra = Object.keys(values).filter(key => !(only ?? ['name', 'serial', 'port', 'device', 'android', 'host', 'apk', 'image', 'token', 'json']).includes(key));
   if (extra.length) throw new Error(`--${extra[0]} does not apply to ${command}.`);
   const name = values.name ?? projectName();
@@ -309,6 +309,42 @@ async function stopContainer(container) {
     if (Date.now() >= deadline) throw new Error(`Docker is still removing ${container.Name.slice(1)}.`);
     await sleep(100);
   }
+}
+
+async function stop(name, values) {
+  const session = listSessions().find(entry => entry.name === name);
+  const state = native ? readNativeState(name) : {};
+  const container = native ? undefined : inspectContainer(`serve-droid-${name}`);
+  if (container) checkOwner(container.Config.Labels, name);
+  const running = native ? Boolean(session) : Boolean(container);
+  const started = Date.now();
+  if (native) await launchNative('stop', name, {});
+  else await stopContainer(container);
+  if (process.exitCode) return;
+  const seconds = ((Date.now() - started) / 1000).toFixed(1);
+  const url = session?.url && new URL(session.url);
+  if (url) url.search = '';
+  if (values.json) {
+    return console.log(JSON.stringify({ name, stopped: running, device: session?.device ?? null, url: url?.href ?? null, seconds: running ? Number(seconds) : 0 }, null, 2));
+  }
+  const flag = values.name !== undefined ? ` --name ${name}` : '';
+  if (!running) {
+    const others = listSessions().map(entry => entry.name);
+    return console.error(`${name} is not running.${others.length ? ` Running: ${others.join(', ')} (choose one with --name).` : ''}`);
+  }
+  if (!process.stdout.isTTY) return;
+  const rows = [['Stopped', `in ${seconds}s`]];
+  if (url) rows.push(['URL', `${url.href} is closed`]);
+  if (native) {
+    rows.push(['Emulator', state.avd
+      ? `${state.avd} shut down; its Quick Boot snapshot is saved`
+      : `${state.serial ?? 'The emulator'} is still running (serve-droid did not start it)`]);
+  } else {
+    rows.push(['Data', 'Apps, settings and accounts are kept']);
+  }
+  const next = [['Start again', `npx serve-droid${flag}`],
+    native ? ['Forget it', `npx serve-droid rm${flag}`] : ['Delete data', `npx serve-droid rm${flag}`]];
+  console.log(formatStop({ name, device: session?.device, rows, next }, version));
 }
 
 function run(command, args) {
@@ -456,15 +492,11 @@ async function main() {
   }
   if (command === 'logs') return showLogs(name, values.follow);
   if (command === 'rm') return remove(name, values.yes);
-  if (command === 'attach' || (native && command === 'stop')) {
+  if (command === 'stop') return stop(name, values);
+  if (command === 'attach') {
     const url = await launchNative(command, name, values);
     if (url) console.log(url);
     return;
-  }
-  if (command === 'stop') {
-    const container = inspectContainer(`serve-droid-${name}`);
-    if (container) checkOwner(container.Config.Labels, name);
-    return stopContainer(container);
   }
   const url = await startEmulator(name, values);
   if (!url) return;

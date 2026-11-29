@@ -25,7 +25,8 @@ a free loopback port. Progress goes to stderr. Once Android and the browser UI
 are ready, a terminal shows every URL (preview, MJPEG stream, H.264 video,
 WebSocket and the MCP command). When stdout is not a terminal it is only the
 preview URL, and `--json` prints them all as JSON. Open the preview in a
-browser on the Docker host.
+browser on the Docker host. `stop` prints what it stopped, how long it took and
+what was kept (`--json` for scripts); when stdout is not a terminal it prints nothing.
 
 To open the UI from another device, bind to the Docker host's LAN address,
 for example `serve-droid start --host 192.168.1.42 --port 6090`, then open

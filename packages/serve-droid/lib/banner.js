@@ -47,6 +47,18 @@ export function formatStart(session, version) {
     `\n  ${dim(`Stop with: npx serve-droid stop${session.named ? ` --name ${session.name}` : ''}`)}\n`].join('\n');
 }
 
+/**
+ * The terminal block `stop` prints. `rows` are [label, value] pairs about what happened; `next` are
+ * [label, command] hints.
+ */
+export function formatStop({ name, device, rows, next }, version) {
+  const head = `  ${dim('■')} ${bold(name)}${device ? `  ${dim(device.replace(/, /g, ' · '))}` : ''}`;
+  const body = rows.map(([label, value]) => `    ${dim(label.padEnd(8))} ${value}`);
+  const width = Math.max(...next.map(([label]) => label.length));
+  const hints = next.map(([label, command]) => `  ${dim(`${label.padEnd(width)}  ${command}`)}`);
+  return [`\n  ${bold('serve-droid')} ${dim(`v${version}`)}\n`, head, ...body, '', ...hints, ''].join('\n');
+}
+
 /** JSON for --json: the session plus every URL. */
 export function sessionJson({ name, device, url }) {
   return { name, device: device ?? null, ...(url ? endpoints(url) : {}) };
