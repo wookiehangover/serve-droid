@@ -295,6 +295,22 @@
     return url.pathname.split("/").pop() + url.search;
   }
 
+  // The Clipboard API needs a secure origin; a plain-HTTP LAN hub falls back to execCommand.
+  async function copyText(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      const area = el("textarea", { value: text });
+      area.style.cssText = "position:fixed;opacity:0";
+      document.body.append(area);
+      area.select();
+      const ok = document.execCommand("copy");
+      area.remove();
+      return ok;
+    }
+  }
+
   // Click a row to copy its URL. The token, if any, is part of it.
   function urlList(urls) {
     const list = el("ul");
@@ -302,7 +318,7 @@
       if (!urls[key]) continue;
       const button = el("button", { type: "button", title: `Copy ${urls[key]}` }, el("span", { textContent: label }), el("span", { textContent: shortUrl(urls[key]) }));
       button.addEventListener("click", async () => {
-        await navigator.clipboard?.writeText(urls[key]).catch(() => {});
+        if (!(await copyText(urls[key]))) return window.prompt("Copy this URL:", urls[key]);
         button.classList.add("copied");
         setTimeout(() => button.classList.remove("copied"), 1200);
       });

@@ -60,10 +60,12 @@ export function droidMiddleware({ basePath = '/.droid', url } = {}) {
       response.pipe(res);
     });
     upstream.on('error', error => {
-      if (res.headersSent) return res.destroy(error);
+      if (res.headersSent || res.destroyed) return res.destroy(error);
       res.writeHead(502, { 'content-type': 'text/plain' });
       res.end(`serve-droid is not reachable at ${base}: ${error.message}`);
     });
+    // A closed tab must close the upstream stream too, or the emulator keeps encoding for nobody.
+    res.on('close', () => { if (!res.writableFinished) upstream.destroy(); });
     req.pipe(upstream);
   }
 

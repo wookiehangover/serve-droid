@@ -14,6 +14,8 @@ const namePattern = /^[a-zA-Z0-9_-]{1,100}$/;
 const cli = new URL('../bin/serve-droid.js', import.meta.url);
 // Players and <img> tags cannot send headers, so these emulator URLs also take the hub's ?token=.
 const mediaPath = /^\/d\/[^/]+\/(ws|stream\.(mjpeg|h264|avcc)|screenshot)$/;
+// Page links (the hub and each emulator's page) may carry ?token=; it becomes a cookie and leaves the URL.
+const pagePath = /^\/(d\/[^/]+\/?)?$/;
 
 function tokenMatches(expected, given) {
   if (!given) return false;
@@ -129,12 +131,15 @@ export function createHub({ token, sessions = listSessions, cacheMs = 2000, choi
 
   function readBody(req, limit = 4096) {
     return new Promise((resolve, reject) => {
-      let body = '';
+      const chunks = [];
+      let size = 0;
       req.on('data', chunk => {
-        body += chunk;
-        if (body.length > limit) reject(new Error('body too large'));
+        if (size > limit) return;
+        size += chunk.length;
+        if (size > limit) return reject(new Error('body too large'));
+        chunks.push(chunk);
       });
-      req.on('end', () => resolve(body));
+      req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
       req.on('error', reject);
     });
   }
@@ -144,8 +149,9 @@ export function createHub({ token, sessions = listSessions, cacheMs = 2000, choi
     let body;
     try {
       body = JSON.parse(await readBody(req) || '{}');
-    } catch {
-      return send(res, 400, 'application/json', JSON.stringify({ ok: false, error: 'expected a JSON body' }));
+    } catch (error) {
+      const tooLarge = error.message === 'body too large';
+      return send(res, tooLarge ? 413 : 400, 'application/json', JSON.stringify({ ok: false, error: tooLarge ? error.message : 'expected a JSON body' }));
     }
     const { name, device, android } = body;
     const fail = error => send(res, 400, 'application/json', JSON.stringify({ ok: false, error }));
@@ -180,17 +186,17 @@ export function createHub({ token, sessions = listSessions, cacheMs = 2000, choi
 
   function handle(req, res) {
     const url = new URL(req.url ?? '/', 'http://hub');
-    if (!authorized(req)) {
-      if (req.method === 'GET' && tokenMatches(token, url.searchParams.get('token'))) {
-        // Any page link with ?token= sets the cookie, then drops the token from the address bar.
-        url.searchParams.delete('token');
-        return send(res, 302, 'text/plain', '', {
-          location: url.pathname + url.search,
-          'set-cookie': `${cookieName}=${encodeURIComponent(token)}; HttpOnly; SameSite=Strict; Path=/`,
-        });
-      }
-      return send(res, 401, 'text/plain', 'Unauthorized. Open the hub with ?token=<token>, as printed by serve-droid hub.');
+    const unauthorized = () => send(res, 401, 'text/plain', 'Unauthorized. Open the hub with ?token=<token>, as printed by serve-droid hub.');
+    if (token && req.method === 'GET' && pagePath.test(url.pathname) && url.searchParams.has('token')) {
+      // Set the cookie, then drop the token from the address bar (and so from Referer), signed in or not.
+      if (!tokenMatches(token, url.searchParams.get('token'))) return unauthorized();
+      url.searchParams.delete('token');
+      return send(res, 302, 'text/plain', '', {
+        location: url.pathname + url.search,
+        'set-cookie': `${cookieName}=${encodeURIComponent(token)}; HttpOnly; SameSite=Strict; Path=/`,
+      });
     }
+    if (!authorized(req)) return unauthorized();
     if (url.pathname === '/' && (req.method === 'GET' || req.method === 'HEAD')) {
       // Re-read so edits show up without a restart; the file is small.
       return send(res, 200, 'text/html; charset=utf-8', req.method === 'HEAD' ? '' : readFileSync(page));
@@ -205,7 +211,8 @@ export function createHub({ token, sessions = listSessions, cacheMs = 2000, choi
     if (url.pathname.startsWith('/api/sessions/') && req.method === 'DELETE') {
       // Dismiss a failed start.
       if (crossSite(req)) return send(res, 403, 'application/json', JSON.stringify({ ok: false, error: 'cross-site request refused' }));
-      const name = decodeURIComponent(url.pathname.slice('/api/sessions/'.length));
+      const name = url.pathname.slice('/api/sessions/'.length);
+      if (!namePattern.test(name)) return send(res, 400, 'application/json', JSON.stringify({ ok: false, error: 'invalid name' }));
       if (starting.get(name)?.state === 'failed') starting.delete(name);
       return send(res, 200, 'application/json', JSON.stringify({ ok: true }));
     }

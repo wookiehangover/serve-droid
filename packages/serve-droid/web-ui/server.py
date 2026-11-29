@@ -21,6 +21,7 @@ from xml.etree import ElementTree
 
 import grpc
 from aiohttp import web, WSMsgType
+from aiohttp.abc import AbstractAccessLogger
 from google.protobuf import empty_pb2
 from PIL import Image
 
@@ -39,6 +40,24 @@ TOKEN_COOKIE = "serve_droid_token"
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
 logger = logging.getLogger("web_ui")
+
+
+class AccessLogger(AbstractAccessLogger):
+    """The request path without its query or Referer, so `?token=` never reaches the log."""
+
+    def log(self, request, response, time):
+        self.logger.info(f'{request.remote} "{request.method} {request.path}" {response.status} {time:.3f}s')
+
+
+async def until_closed(request: web.Request, wait, period: float = 5):
+    """Await `wait()`, giving up once the client has gone. aiohttp does not cancel handlers on disconnect,
+    and a stream on a still screen can otherwise wait for its next frame forever."""
+    while True:
+        try:
+            return await asyncio.wait_for(wait(), period)
+        except asyncio.TimeoutError:
+            if request.transport is None or request.transport.is_closing():
+                raise ConnectionResetError("client disconnected")
 
 
 def discover_token() -> str:
@@ -1187,11 +1206,13 @@ async def socket(request: web.Request) -> web.WebSocketResponse:
     gestures, wheel = GestureRecorder(emu), Wheel(emu)
     h264 = request.query.get("codec") == "h264" and emu.video.available()
     input_only = request.query.get("video") == "none"
+    sender = None
 
-    async def send_frames():
+    async def send_frames(announce=True):
         emu.jpeg_viewers.add(ws)
         emu.viewers_changed()
-        await ws.send_str(json.dumps({"t": "codec", "codec": "jpeg"}))
+        if announce:
+            await ws.send_str(json.dumps({"t": "codec", "codec": "jpeg"}))
         seq, meta = -1, None
         while not ws.closed:
             async with emu.frame_ready:
@@ -1204,7 +1225,6 @@ async def socket(request: web.Request) -> web.WebSocketResponse:
             await ws.send_bytes(jpeg)
 
     async def send_video():
-        await ws.send_str(json.dumps({"t": "codec", "codec": "h264"}))
         viewer = emu.video.subscribe()
         try:
             if not viewer.replayed:
@@ -1223,10 +1243,10 @@ async def socket(request: web.Request) -> web.WebSocketResponse:
             await send_frames()
 
     try:
-        if input_only:
-            sender = asyncio.create_task(ws.send_str(json.dumps({"t": "codec", "codec": "none"})))
-        else:
-            sender = asyncio.create_task(send_video() if h264 else send_frames())
+        codec = "none" if input_only else "h264" if h264 else "jpeg"
+        await ws.send_str(json.dumps({"t": "codec", "codec": codec}))
+        if not input_only:
+            sender = asyncio.create_task(send_video() if h264 else send_frames(announce=False))
         if emu.clipboard is not None:
             await ws.send_str(json.dumps({"t": "clipboard", "text": emu.clipboard}))
         async for msg in ws:
@@ -1262,7 +1282,8 @@ async def socket(request: web.Request) -> web.WebSocketResponse:
         emu.sockets.discard(ws)
         emu.jpeg_viewers.discard(ws)
         emu.viewers_changed()
-        sender.cancel()
+        if sender:
+            sender.cancel()
         wheel.cancel()
     return ws
 
@@ -1276,12 +1297,16 @@ async def stream_mjpeg(request: web.Request) -> web.StreamResponse:
     viewer = object()
     emu.jpeg_viewers.add(viewer)
     emu.viewers_changed()
+    seq = -1
+
+    async def next_frame():
+        async with emu.frame_ready:
+            await emu.frame_ready.wait_for(lambda: emu.frame_seq != seq and emu.frame_full)
+            return emu.frame_seq
+
     try:
-        seq = -1
         while True:
-            async with emu.frame_ready:
-                await emu.frame_ready.wait_for(lambda: emu.frame_seq != seq and emu.frame_full)
-                seq = emu.frame_seq
+            seq = await until_closed(request, next_frame)
             jpeg = (await emu.viewer_frame())[0]
             await response.write(b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: %d\r\n\r\n" % len(jpeg)
                                  + jpeg + b"\r\n")
@@ -1315,7 +1340,7 @@ async def stream_video(request: web.Request) -> web.StreamResponse:
             except (grpc.aio.AioRpcError, RuntimeError, TypeError) as e:
                 logger.info(f"no seed frame: {e}")
         while True:
-            message = await viewer.queue.get()
+            message = await until_closed(request, viewer.queue.get)
             if message is None:
                 break
             tag, payload = message[0], message[1:]
@@ -1394,7 +1419,7 @@ def main(metadata=None, wait_for_frame=False, serial=None) -> None:
     for method, path, handler in device_control_routes():
         routes[(method.upper(), "/" + path.lstrip("/"))] = api(handler)
     app.add_routes([web.route(method, path, handler) for (method, path), handler in routes.items()])
-    web.run_app(app, host=args.host, port=args.port)
+    web.run_app(app, host=args.host, port=args.port, access_log_class=AccessLogger)
 
 
 if __name__ == "__main__":
