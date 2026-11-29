@@ -45,16 +45,24 @@ Work from the UI tree, not from pixels. Each action takes `--name NAME` or
 `--url URL` when the emulator is not this checkout's, and `--json` for output
 you parse.
 
-1. `npx serve-droid ui` lists visible, actionable nodes: center point, class,
-   text, description and id.
+1. `npx serve-droid ui` lists the visible nodes that have a label or an action:
+   center point, class, text, description, id and state flags such as
+   `[clickable,checkable,checked]`.
 2. Act by selector: `tap --text "Sign in"`, `tap --id com.example:id/next`,
-   `tap --desc "Navigate up"`. Add `--duration 800` for a long press. Use
-   `tap X Y` only when nothing has a usable label.
+   `tap --desc "Navigate up"`. Text matches substrings; add `--exact` when a
+   longer label or body text also matches, or `--index N` to pick one of several.
+   Add `--duration 800` for a long press. Use `tap X Y` only when nothing has a
+   usable label.
 3. Type into the focused field: `type "hello"`, then `key Enter`.
    Keys: `home`, `back`, `recents`, `Enter`, `Tab`, `ArrowDown`, `Power`.
-4. After each action, `wait --text "Welcome" --timeout 10000` (or `--gone`)
-   before the next step. `wait` and `find` exit 1 when nothing matches.
-5. Other inputs: `swipe up`, `open https://… | myapp://path`, `launch PACKAGE`,
+4. After each action, wait for something that only the next screen shows:
+   `wait --text "Welcome" --timeout 10000`, or `--gone` for something that should
+   disappear. `wait` and `find` exit 1 when nothing matches.
+5. A toggle keeps its label in both states, so waiting for the label proves
+   nothing. Run `ui` and check that the switch or checkbox next to the label
+   now has `checked` in its flags.
+6. Other inputs: `swipe up`, `open https://… | myapp://path`, `launch PACKAGE`
+   (`launch com.android.settings` for system Settings),
    `geo LAT LNG`, `network --airplane on`, `sms NUMBER TEXT`, `call NUMBER`.
    Run `npx serve-droid --help` for the full list.
 
@@ -92,12 +100,13 @@ above stays the same.
 ## Stop and clean up
 
 - `npx serve-droid stop` shuts the emulator down and keeps its apps and data
-  for the next start. Each running emulator uses about 4 GB of memory, so stop
+  for the next start. Piped, it prints nothing on success; its exit code tells. Each running emulator uses about 4 GB of memory, so stop
   it when the user is done.
 - `npx serve-droid rm` also deletes its data (asks first; `-y` skips that).
 - `npx serve-droid ls` lists running emulators and their URLs.
 
 ## Handoff
 
-Tell the user the device and Android version, what you installed, the URL,
-whether it has a token, and that the emulator keeps running until stopped.
+Tell the user the device and Android version, what you installed, and whether
+the emulator is still running. If it is, give the URL, say whether it has a
+token, and say that it keeps running until stopped.

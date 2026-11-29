@@ -6,7 +6,7 @@ export const actionHelp = `Actions on the running emulator (pick it with --name 
 
   screenshot [FILE]          Save a PNG (default screenshot-<time>.png; - writes to stdout)
   ui                         List the visible, actionable UI nodes
-  find [TEXT]                Find nodes by --text, --id, --desc or --class
+  find [TEXT]                Find nodes by --text, --id, --desc or --class (--exact, --index N)
   tap X Y | tap TEXT         Tap a point or an element (--text/--id/--desc, --duration MS for a long press)
   wait [TEXT]                Wait for an element (--timeout MS, --gone); exits 1 on timeout
   swipe X1 Y1 X2 Y2          Swipe between points, or swipe up|down|left|right (--duration MS)
