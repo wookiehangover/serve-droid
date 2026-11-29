@@ -127,6 +127,18 @@ WebMCP requires a browser that supports it (Edge 147, or Chrome 149 with the
 origin trial or flag) and a secure context: open the UI at a loopback address
 or over HTTPS. A LAN address over plain HTTP gets no tools.
 
+### Agent skill
+
+```sh
+npx skills add wookiehangover/serve-droid
+```
+
+Installs the `serve-droid` skill
+([skills/serve-droid/SKILL.md](../../skills/serve-droid/SKILL.md)) for Claude
+Code, Codex, Cursor and other agents. It teaches the workflow with the CLI
+actions alone, so it needs no MCP setup: start or reuse the emulator, read the
+UI tree, tap by text, wait, reset with snapshots, record and replay, and stop.
+
 ### Stdio MCP
 
 ```sh
