@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Features
+
+- **Agent skill**: `npx skills add wookiehangover/serve-droid` installs a `serve-droid` skill that teaches agents to start, drive, reset, record and stop the emulator with the CLI alone.
+
 ## 0.6.0 (2026-11-29)
 
 ### Features

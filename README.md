@@ -20,7 +20,7 @@ npx serve-droid
 
 - **Any browser, any device.** The UI fits a desktop window or a phone screen. Touch, drag, type, paste, scroll with the wheel, pinch with two fingers or Alt-drag, and long-press.
 - **Agent-ready.** 28 [agent tools](#agent-tools) from one manifest: tap by text, wait for an element, read the UI tree, screenshots, pinch, apps, snapshots, network and more.
-- **Every way in.** WebMCP in the browser, [`serve-droid mcp`](#mcp-for-claude-code-cursor-and-codex) over stdio, [CLI commands](#cli-actions), and a [typed Node client](#node-client-and-middleware).
+- **Every way in.** WebMCP in the browser, [`serve-droid mcp`](#mcp-for-claude-code-cursor-and-codex) over stdio, [CLI commands](#cli-actions), an [agent skill](#agent-skill), and a [typed Node client](#node-client-and-middleware).
 - **Record and replay.** Every action goes into an event log. Export it as a script and replay it from the CLI.
 - **Host it anywhere.** Everything goes through one HTTP port, so you can put it on your tailnet or behind a reverse proxy. Add `--token` for a login. H.264 video uses about 7× less bandwidth than JPEG.
 - **All emulators on one page.** [`serve-droid hub`](#hub) shows every running emulator as a live tile behind one port.
@@ -160,6 +160,14 @@ claude mcp add android -- npx serve-droid mcp --start
 - `--start` boots the project's emulator first if it isn't running.
 - `--name NAME` picks a named emulator. `--url URL` (or `SERVE_DROID_URL`) uses any serve-droid URL, including a remote one with `?token=`.
 - Logs go to stderr. Tool errors come back as MCP tool errors the agent can read.
+
+### Agent skill
+
+```sh
+npx skills add wookiehangover/serve-droid
+```
+
+The [`serve-droid` skill](skills/serve-droid/SKILL.md) teaches Claude Code, Codex, Cursor and other agents to use the emulator with the [CLI actions](#cli-actions) alone, with no MCP setup: start or reuse it, read the UI tree, tap by text, wait for the result, reset with snapshots, record and replay, and stop it when done.
 
 ## Remote access
 
